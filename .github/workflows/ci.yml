@@ -1,0 +1,342 @@
+name: Playwright CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+      - '.env.example'
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+      - '.env.example'
+  schedule:
+    # Nightly regression run at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment profile'
+        required: true
+        type: choice
+        default: internal
+        options:
+          - internal
+          - beta
+          - uat
+      suite:
+        description: 'Test suite profile to execute'
+        required: true
+        type: choice
+        default: smoke
+        options:
+          - smoke
+          - sanity
+          - regression
+      browser:
+        description: 'Playwright browser engine'
+        required: true
+        type: choice
+        default: chromium
+        options:
+          - chromium
+          - firefox
+          - webkit
+      parallel:
+        description: 'Enable parallel method execution'
+        required: true
+        type: boolean
+        default: true
+      threads:
+        description: 'Parallel thread count (used when parallel=true)'
+        required: true
+        type: string
+        default: '2'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-build:
+    name: Build & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Compile and run unit tests
+        run: mvn -B test -Dtest=ConfigManagerTest,DataProviderDemoTest
+
+      - name: Publish unit test summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          files = sorted(glob.glob("target/surefire-reports/TEST-*.xml"))
+          if not files:
+              exit(0)
+          total = failed = errors = skipped = 0
+          for f in files:
+              root = ET.parse(f).getroot()
+              total += int(root.attrib.get("tests", 0))
+              failed += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+          summary_path = os.environ["GITHUB_STEP_SUMMARY"]
+          with open(summary_path, "a", encoding="utf-8") as out:
+              out.write("### Build & Unit Tests Summary\n\n")
+              out.write("| Total | Passed | Failures | Errors | Skipped |\n")
+              out.write("|---:|---:|---:|---:|---:|\n")
+              out.write(f"| {total} | {total - failed - errors - skipped} | {failed} | {errors} | {skipped} |\n\n")
+          PY
+
+      - name: Upload unit Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-surefire-reports
+          path: target/surefire-reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-tests:
+    name: E2E & API Tests
+    needs: unit-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve execution context
+        id: ctx
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENV: ${{ inputs.environment }}
+          INPUT_SUITE: ${{ inputs.suite }}
+          INPUT_BROWSER: ${{ inputs.browser }}
+          INPUT_PARALLEL: ${{ inputs.parallel }}
+          INPUT_THREADS: ${{ inputs.threads }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_ENV="$INPUT_ENV"
+            TARGET_SUITE="$INPUT_SUITE"
+            TARGET_BROWSER="$INPUT_BROWSER"
+            TARGET_PARALLEL="$INPUT_PARALLEL"
+            TARGET_THREADS="$INPUT_THREADS"
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            TARGET_ENV="internal"
+            TARGET_SUITE="regression"
+            TARGET_BROWSER="chromium"
+            TARGET_PARALLEL="true"
+            TARGET_THREADS="2"
+          else
+            TARGET_ENV="internal"
+            TARGET_SUITE="smoke"
+            TARGET_BROWSER="chromium"
+            TARGET_PARALLEL="true"
+            TARGET_THREADS="2"
+          fi
+
+          if ! [[ "$TARGET_THREADS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid threads value '$TARGET_THREADS'. Must be a positive integer."
+            exit 1
+          fi
+
+          {
+            echo "env=$TARGET_ENV"
+            echo "suite=$TARGET_SUITE"
+            echo "browser=$TARGET_BROWSER"
+            echo "parallel=$TARGET_PARALLEL"
+            echo "threads=$TARGET_THREADS"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved context: env=$TARGET_ENV suite=$TARGET_SUITE browser=$TARGET_BROWSER parallel=$TARGET_PARALLEL threads=$TARGET_THREADS"
+
+      - name: Validate required secrets
+        shell: bash
+        env:
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
+          USER_PASSWORD: ${{ secrets.USER_PASSWORD }}
+        run: |
+          missing=0
+          if [ -z "$USER_EMAIL" ]; then
+            echo "::error::Missing repository secret USER_EMAIL. Add it under Settings -> Secrets and variables -> Actions."
+            missing=1
+          fi
+          if [ -z "$USER_PASSWORD" ]; then
+            echo "::error::Missing repository secret USER_PASSWORD. Add it under Settings -> Secrets and variables -> Actions."
+            missing=1
+          fi
+          exit $missing
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Set up Node.js 22 (for Allure 3 CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve Playwright version
+        id: pw
+        shell: bash
+        run: |
+          PW_VERSION=$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          root = ET.parse('pom.xml').getroot()
+          for dep in root.findall('m:dependencies/m:dependency', ns):
+              art = dep.find('m:artifactId', ns)
+              ver = dep.find('m:version', ns)
+              if art is not None and art.text == 'playwright' and ver is not None:
+                  print(ver.text.strip())
+                  break
+          PY
+          )
+          if [ -z "$PW_VERSION" ]; then
+            PW_VERSION="unknown"
+          fi
+          echo "version=$PW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Playwright version: $PW_VERSION"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.ctx.outputs.browser }}-${{ steps.pw.outputs.version }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ steps.ctx.outputs.browser }}-
+
+      - name: Install Playwright browser and OS dependencies
+        shell: bash
+        env:
+          TARGET_BROWSER: ${{ steps.ctx.outputs.browser }}
+        run: |
+          mvn -B -q test-compile
+          mvn -B -q exec:java -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps ${TARGET_BROWSER}"
+
+      - name: Run Playwright & API tests
+        shell: bash
+        env:
+          TARGET_ENV: ${{ steps.ctx.outputs.env }}
+          TARGET_SUITE: ${{ steps.ctx.outputs.suite }}
+          TARGET_BROWSER: ${{ steps.ctx.outputs.browser }}
+          TARGET_PARALLEL: ${{ steps.ctx.outputs.parallel }}
+          TARGET_THREADS: ${{ steps.ctx.outputs.threads }}
+          BROWSER: ${{ steps.ctx.outputs.browser }}
+          HEADLESS: 'true'
+          USER_EMAIL: ${{ secrets.USER_EMAIL }}
+          USER_PASSWORD: ${{ secrets.USER_PASSWORD }}
+        run: |
+          PROFILES="${TARGET_ENV},${TARGET_SUITE}"
+          EXTRA_ARGS="-DexcludedGroups=unit"
+          if [ "$TARGET_PARALLEL" = "true" ]; then
+            PROFILES="${PROFILES},parallel"
+            EXTRA_ARGS="${EXTRA_ARGS} -Dthread.count=${TARGET_THREADS}"
+          fi
+          echo "Executing: mvn -B test -P${PROFILES} ${EXTRA_ARGS}"
+          mvn -B test "-P${PROFILES}" ${EXTRA_ARGS}
+
+      - name: Generate Allure 3 HTML report
+        if: always()
+        shell: bash
+        run: |
+          if [ -d "target/allure-results" ] && [ -n "$(ls -A target/allure-results 2>/dev/null)" ]; then
+            npx --yes allure generate target/allure-results -o target/allure-report
+          else
+            echo "No Allure results found in target/allure-results; skipping report generation."
+          fi
+
+      - name: Publish E2E test summary
+        if: always()
+        shell: bash
+        env:
+          TARGET_ENV: ${{ steps.ctx.outputs.env }}
+          TARGET_SUITE: ${{ steps.ctx.outputs.suite }}
+          TARGET_BROWSER: ${{ steps.ctx.outputs.browser }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          files = sorted(glob.glob("target/surefire-reports/TEST-*.xml"))
+          if not files:
+              exit(0)
+          total = failed = errors = skipped = 0
+          for f in files:
+              root = ET.parse(f).getroot()
+              total += int(root.attrib.get("tests", 0))
+              failed += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+          env_name = os.environ["TARGET_ENV"]
+          suite_name = os.environ["TARGET_SUITE"]
+          browser = os.environ["TARGET_BROWSER"]
+          summary_path = os.environ["GITHUB_STEP_SUMMARY"]
+          with open(summary_path, "a", encoding="utf-8") as out:
+              out.write(f"### E2E & API Tests Summary (`{env_name}` / `{suite_name}` / `{browser}`)\n\n")
+              out.write("| Total | Passed | Failures | Errors | Skipped |\n")
+              out.write("|---:|---:|---:|---:|---:|\n")
+              out.write(f"| {total} | {total - failed - errors - skipped} | {failed} | {errors} | {skipped} |\n\n")
+          PY
+
+      - name: Upload Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
+          path: target/surefire-reports
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
+          path: target/allure-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload Allure HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
+          path: target/allure-report
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload Playwright traces & screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-debug-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
+          path: |
+            trace.zip
+            *.png
+            target/playwright-traces/**
+          retention-days: 7
+          if-no-files-found: ignore

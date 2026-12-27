@@ -46,3 +46,5 @@ secrets.properties
 ### Test execution artifacts ###
 trace.zip
 *.png
+allure-results/
+.playwright-mcp/

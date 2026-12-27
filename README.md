@@ -139,14 +139,33 @@ The generated static report is stored in `target/allure-reports/`.
    ```
 4. Run with `mvn clean test -Pstaging,smoke` or `mvn clean test -Denv=staging`.
 
-## CI/CD Integration Guidelines
+## CI/CD Integration (GitHub Actions)
 
-- **Inject secrets as CI environment variables** (`USER_EMAIL`, `USER_PASSWORD`) — never commit credentials or pass them in plain-text pipeline logs.
-- **Select environments dynamically** via pipeline parameters: `mvn -B clean test -P${ENV},${SUITE},headless,parallel`.
-- **Publish reports** from `target/surefire-reports/` (JUnit XML + TestNG HTML reports).
-- **Inspect runtime config** in the log line printed at suite startup:
-  `[ConfigManager] env=... | browser=... | headless=... | baseUrl=... | apiBaseUrl=...` (credentials are intentionally excluded).
-- **Playwright browsers in CI:** Ensure browsers are installed before running UI tests (or use Microsoft's Playwright Docker image):
-  ```bash
-  mvn exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps"
-  ```
+This repository includes a complete GitHub Actions pipeline in [.github/workflows/ci.yml](.github/workflows/ci.yml) and weekly dependency updates in [.github/dependabot.yml](.github/dependabot.yml).
+
+### One-Time GitHub Setup
+Add the following **Repository Secrets** under **GitHub → Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret Name | Purpose |
+|---|---|
+| `USER_EMAIL` | Test account email used by UI/API tests |
+| `USER_PASSWORD` | Test account password used by UI/API tests |
+
+*(The `e2e-tests` job validates these secrets upfront and prints a clear error if either is missing.)*
+
+### Pipeline Stages & Triggers
+
+| Trigger | Environment | Suite | Browser | Parallel |
+|---|---|---|---|---|
+| `push` / `pull_request` to `main` (ignores `*.md`) | `internal` | `smoke` | `chromium` | Yes (`2` threads) |
+| Nightly `schedule` (`02:00 UTC`) | `internal` | `regression` | `chromium` | Yes (`2` threads) |
+| Manual `workflow_dispatch` | Choice (`internal`/`beta`/`uat`) | Choice (`smoke`/`sanity`/`regression`) | Choice (`chromium`/`firefox`/`webkit`) | Configurable |
+
+1. **`unit-and-build`** — Fast gate on JDK 21 (Temurin) with Maven caching. Compiles and runs `ConfigManagerTest` and `DataProviderDemoTest` (no browser or secrets required), posts a summary table to the Job Summary, and uploads `unit-surefire-reports`.
+2. **`e2e-tests`** — Runs after `unit-and-build` passes. Caches Playwright browsers (`~/.cache/ms-playwright`), installs OS dependencies for the selected browser, runs the selected Maven profiles (`-DexcludedGroups=unit` so unit tests are not duplicated), generates an **Allure 3 HTML report** via Node.js 22 (`npx allure generate target/allure-results -o target/allure-report`), writes a pass/fail table to the Job Summary, and uploads Surefire, Allure results, Allure HTML report, and failure debug artifacts.
+
+### Local Allure 3 Report
+```powershell
+npx allure generate target/allure-results -o target/allure-report
+npx allure open target/allure-report
+```
