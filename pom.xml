@@ -23,7 +23,7 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <surefire.plugin.version>3.5.2</surefire.plugin.version>
+        <surefire.plugin.version>3.7.0</surefire.plugin.version>
         <allure.version>3.0.0</allure.version>
         <!-- Execution defaults (do NOT define env/browser/headless here so OS env & files are respected) -->
         <parallel.mode>none</parallel.mode>
