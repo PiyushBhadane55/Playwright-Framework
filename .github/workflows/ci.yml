@@ -119,6 +119,10 @@ jobs:
   e2e-tests:
     name: E2E & API Tests
     needs: unit-and-build
+    # Skip E2E/API tests on Dependabot PRs and fork PRs because GitHub does not expose Actions secrets to them.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
