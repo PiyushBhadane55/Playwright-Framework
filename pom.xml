@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>org.playwright</groupId>
+    <artifactId>PlaywrightFramework</artifactId>
+    <version>1.0-SNAPSHOT</version>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.qameta.allure</groupId>
+                <artifactId>allure-bom</artifactId>
+                <version>${allure.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <properties>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <surefire.plugin.version>3.5.2</surefire.plugin.version>
+        <allure.version>3.0.0</allure.version>
+        <!-- Execution defaults (do NOT define env/browser/headless here so OS env & files are respected) -->
+        <parallel.mode>none</parallel.mode>
+        <thread.count>1</thread.count>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <version>1.64.0</version>
+            <scope>compile</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.testng</groupId>
+            <artifactId>testng</artifactId>
+            <version>7.12.0</version>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>com.jayway.jsonpath</groupId>
+            <artifactId>json-path</artifactId>
+            <version>2.9.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.qameta.allure</groupId>
+            <artifactId>allure-testng</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${surefire.plugin.version}</version>
+                <configuration>
+                    <argLine>-Dfile.encoding=UTF-8</argLine>
+                    <parallel>${parallel.mode}</parallel>
+                    <threadCount>${thread.count}</threadCount>
+                    <reportsDirectory>${project.build.directory}/surefire-reports</reportsDirectory>
+                    <redirectTestOutputToFile>false</redirectTestOutputToFile>
+                    <systemPropertyVariables>
+                        <!-- Tier 3: Maven profile properties (lower priority than CLI -D and OS/CI env vars).
+                             CLI -D properties are automatically forwarded by Surefire without warnings.
+                             Unresolved placeholders are ignored by ConfigManager. -->
+                        <profile.env>${profile.env}</profile.env>
+                        <profile.browser>${profile.browser}</profile.browser>
+                        <profile.headless>${profile.headless}</profile.headless>
+                        <profile.baseUrl>${profile.baseUrl}</profile.baseUrl>
+                        <profile.adminEventsUrl>${profile.adminEventsUrl}</profile.adminEventsUrl>
+                        <profile.apiBaseUrl>${profile.apiBaseUrl}</profile.apiBaseUrl>
+                        <profile.timeout.defaultMs>${profile.timeout.defaultMs}</profile.timeout.defaultMs>
+                        <profile.timeout.assertionMs>${profile.timeout.assertionMs}</profile.timeout.assertionMs>
+                        <profile.slowMoMs>${profile.slowMoMs}</profile.slowMoMs>
+                        <profile.viewport.width>${profile.viewport.width}</profile.viewport.width>
+                        <profile.viewport.height>${profile.viewport.height}</profile.viewport.height>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- Environment Profiles (orthogonal to suite & execution profiles) -->
+        <profile>
+            <id>internal</id>
+            <properties>
+                <profile.env>internal</profile.env>
+            </properties>
+        </profile>
+        <profile>
+            <id>beta</id>
+            <properties>
+                <profile.env>beta</profile.env>
+            </properties>
+        </profile>
+        <profile>
+            <id>uat</id>
+            <properties>
+                <profile.env>uat</profile.env>
+            </properties>
+        </profile>
+
+        <!-- Test Suite / Group Profiles (combine freely with environment & execution profiles) -->
+        <profile>
+            <id>smoke</id>
+            <properties>
+                <groups>smoke</groups>
+            </properties>
+        </profile>
+        <profile>
+            <id>sanity</id>
+            <properties>
+                <groups>sanity</groups>
+            </properties>
+        </profile>
+        <profile>
+            <id>regression</id>
+            <properties>
+                <groups>regression</groups>
+            </properties>
+        </profile>
+
+        <!-- Execution Mode Profiles -->
+        <profile>
+            <id>headless</id>
+            <properties>
+                <profile.headless>true</profile.headless>
+            </properties>
+        </profile>
+        <profile>
+            <id>headed</id>
+            <properties>
+                <profile.headless>false</profile.headless>
+            </properties>
+        </profile>
+        <profile>
+            <id>parallel</id>
+            <properties>
+                <parallel.mode>methods</parallel.mode>
+                <thread.count>2</thread.count>
+            </properties>
+        </profile>
+
+        <!-- Optional TestNG XML Suite Profile: activate via -DsuiteXmlFile=path/to/suite.xml -->
+        <profile>
+            <id>suite-file</id>
+            <activation>
+                <property>
+                    <name>suiteXmlFile</name>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <suiteXmlFiles>
+                                <suiteXmlFile>${suiteXmlFile}</suiteXmlFile>
+                            </suiteXmlFiles>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>

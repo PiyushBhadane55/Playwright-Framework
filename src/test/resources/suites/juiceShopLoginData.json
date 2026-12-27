@@ -1,0 +1,10 @@
+[
+  {
+    "email": "juice-test-user-1@example.invalid",
+    "password": "Random!UserOneA7"
+  },
+  {
+    "email": "juice-test-user-2@example.invalid",
+    "password": "Random!UserTwoB9"
+  }
+]

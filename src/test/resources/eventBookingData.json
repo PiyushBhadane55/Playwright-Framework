@@ -1,0 +1,28 @@
+[
+  {
+    "eventTitle": "DP Sports Event",
+    "eventDescription": "Data-driven sports event",
+    "eventCategory": "Sports",
+    "eventCity": "Nashik",
+    "eventVenue": "City Stadium",
+    "eventDateTime": "2027-11-18T01:00",
+    "eventPrice": "1000",
+    "eventTotalSeats": "100",
+    "bookingFullName": "Test User 1",
+    "bookingEmail": "testuser1@email.com",
+    "bookingPhone": "+91 9511840613"
+  },
+  {
+    "eventTitle": "DP Tech Conference",
+    "eventDescription": "Data-driven conference event",
+    "eventCategory": "Conference",
+    "eventCity": "Pune",
+    "eventVenue": "Convention Hall",
+    "eventDateTime": "2027-12-10T10:30",
+    "eventPrice": "1500",
+    "eventTotalSeats": "50",
+    "bookingFullName": "Test User 2",
+    "bookingEmail": "testuser2@email.com",
+    "bookingPhone": "+91 9876543210"
+  }
+]
