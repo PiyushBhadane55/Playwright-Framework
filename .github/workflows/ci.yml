@@ -71,10 +71,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -109,7 +109,7 @@ jobs:
 
       - name: Upload unit Surefire reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-surefire-reports
           path: target/surefire-reports
@@ -128,7 +128,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve execution context
         id: ctx
@@ -194,14 +194,14 @@ jobs:
           exit $missing
 
       - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
 
       - name: Set up Node.js 22 (for Allure 3 CLI)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -228,7 +228,7 @@ jobs:
           echo "Playwright version: $PW_VERSION"
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.ctx.outputs.browser }}-${{ steps.pw.outputs.version }}
@@ -308,7 +308,7 @@ jobs:
 
       - name: Upload Surefire reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: surefire-reports-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
           path: target/surefire-reports
@@ -317,7 +317,7 @@ jobs:
 
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
           path: target/allure-results
@@ -326,7 +326,7 @@ jobs:
 
       - name: Upload Allure HTML report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-report-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
           path: target/allure-report
@@ -335,7 +335,7 @@ jobs:
 
       - name: Upload Playwright traces & screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-debug-${{ steps.ctx.outputs.env }}-${{ steps.ctx.outputs.suite }}-${{ steps.ctx.outputs.browser }}
           path: |
